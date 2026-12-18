@@ -1,0 +1,99 @@
+name: build-windows
+
+# Builds the URnetwork Windows app + service (x64, Release) and packages the
+# portable zip. The SDK DLL is built from source (sdk/cgo) because it is not
+# published as an artifact: the cgo module needs its sibling modules beside it
+# in the same layout the release build home uses.
+#
+# Free on a public fork: GitHub Actions minutes are not billed for public
+# repositories.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      SDK_GO_MODULE: github.com/urnetwork/sdk
+
+    steps:
+      - name: Check out this fork
+        uses: actions/checkout@v4
+        with:
+          path: urn/windows
+          fetch-depth: 1
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+
+      - name: Install mingw-w64 (the CGO toolchain for the SDK DLL)
+        run: choco install mingw -y --no-progress
+
+      - name: Check out the SDK's sibling modules
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($r in @("sdk","connect","glog","quic-go","goidenticons","gvisor","proxy","userwireguard")) {
+            Write-Host "== cloning urnetwork/$r"
+            git clone --depth 1 "https://github.com/urnetwork/$r.git" "urn/$r"
+            if ($LASTEXITCODE -ne 0) { throw "clone failed: urnetwork/$r" }
+          }
+
+      - name: Build URnetworkSdk.dll (x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PATH = "C:\ProgramData\chocolatey\bin;$env:PATH"
+          Set-Location urn/sdk/cgo
+          $env:GOEXPERIMENT = "greenteagc"
+          $env:CGO_ENABLED  = "1"
+          $env:GOOS         = "windows"
+          $env:GOARCH       = "amd64"
+          $env:CC           = "x86_64-w64-mingw32-gcc"
+          New-Item -ItemType Directory -Force build/windows/amd64 | Out-Null
+          go build -trimpath -buildmode=c-shared `
+            -ldflags "-s -w -X $env:SDK_GO_MODULE.Version=0.0.0-dev -buildid=" `
+            -o build/windows/amd64/URnetworkSdk.dll .
+          if ($LASTEXITCODE -ne 0) { throw "go build (c-shared) failed" }
+          Copy-Item include/urnetwork_sdk.h, include/urnetwork_sdk.hpp, include/urnetwork_sdk.def build/windows/amd64/ -Force
+          Compress-Archive -Path build/windows -DestinationPath build/URnetworkSdkWindows.zip -Force
+          Get-ChildItem build/windows/amd64 | Select-Object Name, Length | Format-Table
+
+      - name: Build the app, the service and the update helper (x64 Release)
+        shell: pwsh
+        working-directory: urn/windows
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sdkZip = (Resolve-Path ../sdk/cgo/build/URnetworkSdkWindows.zip).Path
+          ./app/tools/build-local.ps1 -Platform x64 -Configuration Release -SdkZip $sdkZip
+
+      - name: Package the portable zip
+        shell: pwsh
+        working-directory: urn/windows
+        run: |
+          $ErrorActionPreference = "Stop"
+          ./app/tools/package-portable.ps1 -Platform x64 -Version 0.0.0-dev
+
+      - name: Upload the portable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: URnetwork-windows-x64-portable
+          path: urn/windows/app/build/x64/URnetwork-v0.0.0-dev-windows-x64-portable.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the msbuild log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msbuild-log
+          path: urn/windows/msbuild-local-x64.log
+          if-no-files-found: ignore
+          retention-days: 14
