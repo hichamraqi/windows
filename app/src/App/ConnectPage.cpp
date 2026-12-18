@@ -2138,14 +2138,36 @@ void ConnectPage::PlaceKillSwitchNotice() {
   // in its slot while it is not
   const bool underPill = slowPill_->Root().Visibility() == Visibility::Visible;
   Controls::Panel host = underPill ? Controls::Panel{pane} : SlowPillHost(panes);
-  urnw::LogInfo("acs: p1 parentcheck");
-  if (auto parent = killSwitchNotice_.Parent().try_as<Controls::Panel>(); parent != host) {
-    if (parent) {
-      uint32_t index = 0;
-      if (parent.Children().IndexOf(killSwitchNotice_, index)) parent.Children().RemoveAt(index);
+  // The notice moves between hosts (the pill's slot in the header, the pane's
+  // body while the pill is up), so a placement is a DETACH and then an append.
+  // The detach used to assume the parent was a Panel; when it is not, the
+  // element kept its parent and the append threw "Element is already the child
+  // of another element", which took the whole window down at startup.
+  auto current = killSwitchNotice_.Parent();
+  const bool sameHost = current && host && current.try_as<Controls::Panel>() == host;
+  urnw::LogInfo(std::string("acs: place parent=") +
+                (current ? winrt::to_string(winrt::get_class_name(current)) : std::string("null")) +
+                " host=" + (host ? winrt::to_string(winrt::get_class_name(host)) : std::string("null")) +
+                " same=" + (sameHost ? "1" : "0") + " underPill=" + (underPill ? "1" : "0") +
+                " panes=" + std::to_string(panes));
+  if (!sameHost) {
+    if (current) {
+      if (auto panel = current.try_as<Controls::Panel>()) {
+        uint32_t index = 0;
+        if (panel.Children().IndexOf(killSwitchNotice_, index)) panel.Children().RemoveAt(index);
+      } else if (auto border = current.try_as<Controls::Border>()) {
+        if (border.Child() == killSwitchNotice_) border.Child(nullptr);
+      } else if (auto content = current.try_as<Controls::ContentControl>()) {
+        if (content.Content() == killSwitchNotice_) content.Content(nullptr);
+      } else if (auto presenter = current.try_as<Controls::ContentPresenter>()) {
+        if (presenter.Content() == killSwitchNotice_) presenter.Content(nullptr);
+      }
     }
-  urnw::LogInfo("acs: p2 append");
-    host.Children().Append(killSwitchNotice_);
+    if (host && !killSwitchNotice_.Parent()) {
+      host.Children().Append(killSwitchNotice_);
+    } else if (host) {
+      urnw::LogInfo("acs: notice kept its parent, not placed");
+    }
   }
   urnw::LogInfo("acs: p3 underpill");
   if (underPill) {
