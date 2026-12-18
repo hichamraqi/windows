@@ -195,18 +195,29 @@ MainWindow::MainWindow() {
   // the auth + balance relays, and the shared sheet guard. Constructed before
   // ApplyStrings because every page paints its own labels from there.
   login_ = std::make_unique<urnw::LoginPage>(*this);
+  urnw::LogInfo("mw-ctor: after login");
   connect_ = std::make_unique<urnw::ConnectPage>(*this);
+  urnw::LogInfo("mw-ctor: after connect");
   network_ = std::make_unique<urnw::NetworkPage>(*this);
+  urnw::LogInfo("mw-ctor: after network");
   account_ = std::make_unique<urnw::AccountPage>(*this);
+  urnw::LogInfo("mw-ctor: after account");
   wallet_ = std::make_unique<urnw::WalletPage>(*this);
+  urnw::LogInfo("mw-ctor: after wallet");
   settings_ = std::make_unique<urnw::SettingsPage>(*this);
+  urnw::LogInfo("mw-ctor: after settings");
   referrals_ = std::make_unique<urnw::ReferralsPage>(*this);
+  urnw::LogInfo("mw-ctor: after referrals");
   sessions_ = std::make_unique<urnw::SessionsPage>(*this);
+  urnw::LogInfo("mw-ctor: after sessions");
   apiKeys_ = std::make_unique<urnw::ApiKeysPage>(*this);
+  urnw::LogInfo("mw-ctor: after apikeys");
   licenses_ = std::make_unique<urnw::LicensesPage>(*this);
+  urnw::LogInfo("mw-ctor: after licenses");
   // Last: its ctor binds SdkHost's mode-notice handler and asks for a refresh,
   // so everything it may paint over must already exist.
   developer_ = std::make_unique<urnw::DeveloperPage>(*this);
+  urnw::LogInfo("mw-ctor: after developer");
 
   // The responsive switch. TWO SizeChanged hooks, one handler, because
   // ApplyBreakpoint measures the nav CONTENT width (see its head):
@@ -264,13 +275,17 @@ MainWindow::MainWindow() {
   }
 
   ApplyStrings();
+  urnw::LogInfo("mw-ctor: after applystrings");
   // Before connect_->Initialize(): ConnectPage::ApplyConnectStatus pushes the
   // connection half of the strip, and it must have somewhere to push it to.
   BuildStatusStrip();
-  connect_->Initialize();  // charts, SDK feeds, card affordances, drawer clock
+  urnw::LogInfo("mw-ctor: after statusstrip");
+  connect_->Initialize();
+  urnw::LogInfo("mw-ctor: after connectinit");  // charts, SDK feeds, card affordances, drawer clock
 
   // plan + usage card (Account; Home's copy of it is gone - spec §5)
   accountUsageBar_ = std::make_unique<urnw::UsageBar>(AccountUsageBarHost(),
+  urnw::LogInfo("mw-ctor: after usagebar");
                                                       AccountUsageLegend());
   // The crypto rows of the plan pane (crypto-pay §6.2): "Does not renew"
   // under a crypto year, the term notice with Renew, and "Payment in
@@ -278,6 +293,7 @@ MainWindow::MainWindow() {
   // fold with the pane's other commands (ApplyAccountFold).
   cryptoAccount_ = std::make_unique<urnw::CryptoAccountRows>();
   AccountPlanExtraHost().Children().InsertAt(0, cryptoAccount_->Build());
+  urnw::LogInfo("mw-ctor: after cryptoacct");
   cryptoAccount_->onRenew = [weak = get_weak()] {
     if (auto self = weak.get()) self->ShowUpgradeSheet(URNET_PAYWALL_ENTRY_POINT_GET_PRO, "");
   };
@@ -295,6 +311,7 @@ MainWindow::MainWindow() {
   // is the same mechanism ConnectHero uses in MainWindow.xaml; the shared
   // primary/secondary styles are untouched.
   const auto solidBannerAction = [](Button const& b) {
+  urnw::LogInfo("mw-ctor: after before-banners");
     auto res = b.Resources();
     // the tokens' live brushes, so the banner's actions follow the theme
     const auto put = [&res](winrt::hstring const& key,
