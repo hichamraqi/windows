@@ -762,21 +762,30 @@ MainWindow::MainWindow() {
       self->login_->OnWindowReactivated();
     }
   });
+  urnw::LogInfo("mw-ctor: b9a refreshsetup");
   RefreshServiceSetup();  // the first reading; the ctor must not block on SCM
 
+  urnw::LogInfo("mw-ctor: b9b logininit");
   login_->Initialize();   // name / bonus-code debounce + resend cooldown
+  urnw::LogInfo("mw-ctor: b9c walletinit");
   wallet_->Initialize();  // wallet-address validation debounce
 
   // seed the plan cards from the balance store's current snapshot
+  urnw::LogInfo("mw-ctor: b9d balance-snapshot");
   balance_ = Balance().Current();
+  urnw::LogInfo("mw-ctor: b9e balancepoll");
   balancePoll_ = Balance().CurrentPoll();
+  urnw::LogInfo("mw-ctor: b9f applybalance");
   ApplyBalance();
   // ...and the crypto rows from the session's invoice
+  urnw::LogInfo("mw-ctor: b9g crypto-invoice");
   OnCryptoInvoiceChanged(urnw::pages::CryptoInvoice().Current());
 
+  urnw::LogInfo("mw-ctor: b9h applyauthstate");
   ApplyAuthState(Sdk().IsLoggedIn() ? urnw::AuthState::LoggedIn
                                     : urnw::AuthState::LoggedOut,
                  "");
+  urnw::LogInfo("mw-ctor: b9i resyncdrawer");
   connect_->ResyncDrawer();
 
   // THE MODE NOTICE CHANNEL HAD NO CONSUMER. SdkHost::SetModeNoticeHandler was
