@@ -108,22 +108,32 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          foreach ($f in @("out\diagnose.txt","out\run.txt")) {
-            if (Test-Path $f) { Write-Host "===== $f ====="; Get-Content $f -Raw }
+          # Keep this SHORT: the job log is read through a viewport, so only the
+          # lines that decide the question are printed.
+          Write-Host "===== run.txt ====="
+          if (Test-Path out\run.txt) { Get-Content out\run.txt -Raw }
+          Write-Host "===== files ====="
+          if (Test-Path out) { Get-ChildItem out -Recurse -File | ForEach-Object { Write-Host "$($_.FullName) $($_.Length)" } }
+          $appLog = Get-ChildItem out\app-logs -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($appLog) {
+            Write-Host "===== app log: first 25 lines ====="
+            Get-Content $appLog.FullName -TotalCount 25
+            Write-Host "===== app log: exception / error lines ====="
+            Select-String -Path $appLog.FullName -Pattern "unhandled exception|ERR:|error|failed" -SimpleMatch:$false |
+              Select-Object -Last 25 | ForEach-Object { Write-Host $_.Line }
+            Write-Host "===== app log: last 45 lines ====="
+            Get-Content $appLog.FullName -Tail 45
+          } else { Write-Host "no app log collected" }
+          $svcLog = Get-ChildItem out\service-logs -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($svcLog) {
+            Write-Host "===== service log: last 30 lines ====="
+            Get-Content $svcLog.FullName -Tail 30
+          } else { Write-Host "no service log collected" }
+          $events = Select-String -Path out\application-events.txt -Pattern "URnetwork|Application Error|\.NET Runtime|Windows Error Reporting" -ErrorAction SilentlyContinue
+          if ($events) {
+            Write-Host "===== event log: app-related ====="
+            $events | Select-Object -First 60 | ForEach-Object { Write-Host $_.Line }
           }
-          if (Test-Path out\application-events.txt) {
-            Write-Host "===== application-events.txt (first 200 lines) ====="
-            Get-Content out\application-events.txt -TotalCount 200
-          }
-          foreach ($dir in @("out\app-logs","out\service-logs")) {
-            if (Test-Path $dir) {
-              Get-ChildItem $dir -Recurse -File | ForEach-Object {
-                Write-Host "===== $($_.FullName) (last 120 lines) ====="
-                Get-Content $_.FullName -Tail 120
-              }
-            }
-          }
-          if (Test-Path out) { Get-ChildItem out -File | ForEach-Object { Write-Host "file: $($_.Name) $($_.Length)" } }
 
       - name: Upload the evidence
         if: always()
