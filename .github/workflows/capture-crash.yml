@@ -103,6 +103,28 @@ jobs:
           if (Test-Path $wer) { Copy-Item $wer out\wer -Recurse -ErrorAction SilentlyContinue }
           Get-ChildItem out -Recurse | Select-Object FullName, Length | Format-Table
 
+      - name: Echo the evidence into the log
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          foreach ($f in @("out\diagnose.txt","out\run.txt")) {
+            if (Test-Path $f) { Write-Host "===== $f ====="; Get-Content $f -Raw }
+          }
+          if (Test-Path out\application-events.txt) {
+            Write-Host "===== application-events.txt (first 200 lines) ====="
+            Get-Content out\application-events.txt -TotalCount 200
+          }
+          foreach ($dir in @("out\app-logs","out\service-logs")) {
+            if (Test-Path $dir) {
+              Get-ChildItem $dir -Recurse -File | ForEach-Object {
+                Write-Host "===== $($_.FullName) (last 120 lines) ====="
+                Get-Content $_.FullName -Tail 120
+              }
+            }
+          }
+          if (Test-Path out) { Get-ChildItem out -File | ForEach-Object { Write-Host "file: $($_.Name) $($_.Length)" } }
+
       - name: Upload the evidence
         if: always()
         uses: actions/upload-artifact@v4
