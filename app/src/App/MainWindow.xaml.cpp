@@ -427,6 +427,7 @@ MainWindow::MainWindow() {
     links.Children().Append(balanceDisconnect_);
     BalanceWarning().Content(links);
   }
+  urnw::LogInfo("mw-ctor: banner block 1 done");
 
   // The client limit notice (ClientLimitNotice.h): the platform holds this
   // device off for its network's concurrent client limit. Get Pro opens the
@@ -470,6 +471,7 @@ MainWindow::MainWindow() {
     actions.Children().Append(clientLimitRetry_);
     ClientLimitNotice().Content(actions);
   }
+  urnw::LogInfo("mw-ctor: banner block 2 done");
 
   // The Pro features notice (ProFeaturesNotice.h; owner, 2026-11-11): the
   // network's hosted proxies hold SOCKS or WireGuard, which are part of Pro,
@@ -511,6 +513,7 @@ MainWindow::MainWindow() {
     actions.Children().Append(dismiss);
     ProFeaturesNotice().Content(actions);
   }
+  urnw::LogInfo("mw-ctor: banner block 3 done");
 
   // The low-data warning (the sdk's LowDataWarningForBalance): little data is
   // left before the balance runs out. Get Pro is the client limit notice's
@@ -535,6 +538,7 @@ MainWindow::MainWindow() {
           urnw::App().DismissLowDataWarning();
         });
   }
+  urnw::LogInfo("mw-ctor: banner block 4 done");
 
   // The data and plan alerts' notices (DataPlanAlerts.h, D4): low data on a
   // free plan, with Get Pro (the out-of-data upsell's offer, D2), and a year
@@ -584,6 +588,7 @@ MainWindow::MainWindow() {
           if (auto self = weak.get()) self->ApplyDataPlanNotices();
         });
   }
+  urnw::LogInfo("mw-ctor: banner block 5 done");
 
   // A new account whose recovery phrase was never confirmed as saved (owner
   // decision 10): Show recovery phrase, which warns and makes a new phrase
@@ -596,6 +601,7 @@ MainWindow::MainWindow() {
     });
     PhraseUnconfirmedNotice().ActionButton(phraseShowButton_);
   }
+  urnw::LogInfo("mw-ctor: banner block 6 done");
 
   // The account sign-in notice (AuthLogoutNotice.h): the account's own sign-in
   // was refused while this device stays signed in and connected. Its close
@@ -623,6 +629,7 @@ MainWindow::MainWindow() {
     });
     ServiceSetupBar().ActionButton(setup);
   }
+  urnw::LogInfo("mw-ctor: banner block 7 done");
   // The update banner's one click (beta spec §5). The checker itself lives on
   // AppController — it must run with this window closed — so the wiring here is
   // bind-then-replay, the standing-value contract SdkHost::CurrentAdvancedMode
@@ -725,6 +732,7 @@ MainWindow::MainWindow() {
     updateSnapshot_ = urnw::pages::Updates().Current();
     ApplyUpdateChecker();
   }
+  urnw::LogInfo("mw-ctor: banner block 8 done");
 
   // The banner heals itself: coming back to the window (from the UAC prompt,
   // from an elevated terminal where the service was just installed by hand,
@@ -795,6 +803,7 @@ MainWindow::MainWindow() {
     // SdkHost (sessionFailure_); this is what replays it.
     Sdk().RefreshModeNotice();
   }
+  urnw::LogInfo("mw-ctor: banner block 9 done");
 
   // ---- Advanced Mode (D5) ----
   // The SAME two-line pair, for the same reason. The preference is read off
@@ -817,6 +826,7 @@ MainWindow::MainWindow() {
     // screen the mode is most obvious on.
     ApplyAdvancedMode(Sdk().CurrentAdvancedMode());
   }
+  urnw::LogInfo("mw-ctor: banner block 10 done");
 
   // ---- the service keeps stopping (SdkHost::CurrentServiceKeepsStopping) ----
   // The same bind-then-replay pair: a service that kept stopping before this
@@ -832,6 +842,7 @@ MainWindow::MainWindow() {
     });
     ApplyServiceKeepsStopping(Sdk().CurrentServiceKeepsStopping());
   }
+  urnw::LogInfo("mw-ctor: banner block 11 done");
 }
 
 void MainWindow::ApplyServiceKeepsStopping(bool keepsStopping) {
