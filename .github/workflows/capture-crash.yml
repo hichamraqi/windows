@@ -1,9 +1,8 @@
 name: capture-crash
 
 # Runs the portable build produced by build-windows on a Windows runner and
-# collects what the app does at startup: the --diagnose output, the app's own
-# log, Windows Error Reporting / LocalDumps crash dumps, the Application event
-# log entries, and a screen capture.
+# reports what the app does at startup: --diagnose, the exit code, the app's own
+# log, the runner's session, crash dumps and the event log.
 
 on:
   workflow_dispatch:
@@ -14,28 +13,23 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - name: Find the newest build-windows run
+      - name: Find the newest successful build-windows run
         id: build
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $id = gh run list --repo $env:GITHUB_REPOSITORY --workflow build-windows.yml --limit 20 --json databaseId,conclusion,status --jq '[.[] | select(.conclusion == "success")][0].databaseId'
-          if (-not $id) { throw "no build-windows run found" }
+          $id = gh run list --repo $env:GITHUB_REPOSITORY --workflow build-windows.yml --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion == "success")][0].databaseId'
+          if (-not $id) { throw "no successful build-windows run found" }
           "run_id=$id" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "build run: $id"
 
-      - name: Download the portable zip
+      - name: Download and unpack the portable zip
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh run download ${{ steps.build.outputs.run_id }} --repo $env:GITHUB_REPOSITORY --name URnetwork-windows-x64-portable --dir dist
-          Get-ChildItem dist -Recurse | Select-Object FullName, Length | Format-Table
-
-      - name: Unpack and arm crash dumps
-        shell: pwsh
-        run: |
           $zip = Get-ChildItem dist -Filter *.zip -Recurse | Select-Object -First 1
           if (-not $zip) { throw "no zip in the artifact" }
           Expand-Archive -Path $zip.FullName -DestinationPath app -Force
@@ -46,40 +40,80 @@ jobs:
             New-ItemProperty -Path $k -Name DumpFolder -PropertyType ExpandString -Value "C:\dumps" -Force | Out-Null
             New-ItemProperty -Path $k -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
           }
-          Get-ChildItem app | Select-Object Name | Format-Table
+          Get-ChildItem app | Select-Object Name, Length | Format-Table
 
-      - name: --diagnose
+      - name: Run it and report
         shell: pwsh
         continue-on-error: true
         run: |
-          $exe = Join-Path (Resolve-Path app) "URnetwork.exe"
-          & $exe --diagnose 2>&1 | Tee-Object -FilePath diagnose.txt
-          "exit: $LASTEXITCODE" | Out-File -Append diagnose.txt
+          $md = New-Object System.Collections.Generic.List[string]
+          $md.Add("## capture-crash")
+          $md.Add("**session**: UserInteractive=$([System.Environment]::UserInteractive) pid=$PID session=$((Get-Process -Id $PID).SessionId)")
+          $md.Add("**logical sessions**:")
+          $md.Add("``````")
+          (qwinsta 2>&1 | Out-String).Trim().Split("`n") | ForEach-Object { $md.Add($_) }
+          $md.Add("``````")
 
-      - name: Start the app and watch it
-        shell: pwsh
-        continue-on-error: true
-        run: |
           $exe = Join-Path (Resolve-Path app) "URnetwork.exe"
+          $md.Add("**--diagnose**:")
+          $md.Add("``````")
+          (& $exe --diagnose 2>&1 | Out-String).Trim().Split("`n") | ForEach-Object { $md.Add($_) }
+          $md.Add("exit: $LASTEXITCODE")
+          $md.Add("``````")
+
+          $logDir = Join-Path $env:LOCALAPPDATA "URnetwork\app\logs"
+          $md.Add("**log dir before launch**: $logDir exists=$(Test-Path $logDir)")
+
           $p = Start-Process -FilePath $exe -PassThru
+          $waited = 0
           for ($i = 0; $i -lt 12; $i++) {
             Start-Sleep -Seconds 5
+            $waited += 5
             if ($p.HasExited) { break }
           }
           if ($p.HasExited) {
-            "process exited after about $($i*5)s with code $($p.ExitCode)" | Tee-Object -FilePath run.txt
+            $md.Add("**launch**: process exited after about ${waited}s with code $($p.ExitCode)")
           } else {
-            "process still running after 60s (pid $($p.Id))" | Tee-Object -FilePath run.txt
+            $md.Add("**launch**: still running after ${waited}s (pid $($p.Id))")
             try {
               Add-Type -AssemblyName System.Windows.Forms, System.Drawing
               $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
               $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
               $g = [System.Drawing.Graphics]::FromImage($bmp)
               $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-              $bmp.Save("$PWD\screen.png")
-              "screen captured" | Out-File -Append run.txt
-            } catch { "screen capture failed: $_" | Out-File -Append run.txt }
+              New-Item -ItemType Directory -Force out | Out-Null
+              $bmp.Save("$PWD\out\screen.png")
+              $md.Add("**screen**: captured $($b.Width)x$($b.Height)")
+            } catch { $md.Add("**screen**: capture failed: $_") }
           }
+
+          New-Item -ItemType Directory -Force out | Out-Null
+          $md.Add("**log dir after launch**: exists=$(Test-Path $logDir)")
+          if (Test-Path $logDir) {
+            Get-ChildItem $logDir -Recurse -File | ForEach-Object { $md.Add("log file: $($_.FullName) $($_.Length)") }
+            $appLog = Get-ChildItem $logDir -File -Filter *.log | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($appLog) {
+              Copy-Item $appLog.FullName out\app-log.txt -Force
+              $md.Add("**app log: last 40 lines**")
+              $md.Add("``````")
+              Get-Content $appLog.FullName -Tail 40 | ForEach-Object { $md.Add($_) }
+              $md.Add("``````")
+            }
+          }
+          $svcLogDir = "C:\ProgramData\URnetwork\service\logs"
+          if (Test-Path $svcLogDir) {
+            Get-ChildItem $svcLogDir -Recurse -File | ForEach-Object { $md.Add("service log: $($_.FullName) $($_.Length)") }
+          }
+          if (Test-Path C:\dumps) { Get-ChildItem C:\dumps | ForEach-Object { $md.Add("dump: $($_.Name) $($_.Length)") } }
+          try {
+            $ev = Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-20)} -ErrorAction Stop |
+              Where-Object { $_.Message -match 'URnetwork|Application Error|\.NET Runtime|Windows Error Reporting' }
+            $md.Add("**app-related events**: $(@($ev).Count)")
+            $md.Add("``````")
+            $ev | Select-Object -First 8 | ForEach-Object { $md.Add("$($_.TimeCreated) $($_.ProviderName) $($_.Id): $($_.Message)") }
+            $md.Add("``````")
+          } catch { $md.Add("event log read failed: $_") }
+          $md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
       - name: Collect the evidence
         if: always()
@@ -87,74 +121,17 @@ jobs:
         continue-on-error: true
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item diagnose.txt, run.txt out -ErrorAction SilentlyContinue
-          Copy-Item screen.png out -ErrorAction SilentlyContinue
+          $logDir = Join-Path $env:LOCALAPPDATA "URnetwork\app\logs"
+          if (Test-Path $logDir) { Copy-Item $logDir out\app-logs -Recurse -ErrorAction SilentlyContinue }
+          $svcLogDir = "C:\ProgramData\URnetwork\service\logs"
+          if (Test-Path $svcLogDir) { Copy-Item $svcLogDir out\service-logs -Recurse -ErrorAction SilentlyContinue }
           if (Test-Path C:\dumps) { Copy-Item C:\dumps\* out -ErrorAction SilentlyContinue }
-          $logs = Join-Path $env:LOCALAPPDATA "URnetwork\app\logs"
-          if (Test-Path $logs) { Copy-Item $logs out\app-logs -Recurse -ErrorAction SilentlyContinue }
-          $svcLogs = "C:\ProgramData\URnetwork\service\logs"
-          if (Test-Path $svcLogs) { Copy-Item $svcLogs out\service-logs -Recurse -ErrorAction SilentlyContinue }
           try {
             Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-30)} -ErrorAction Stop |
               Select-Object TimeCreated, ProviderName, Id, LevelDisplayName, Message |
               Format-List | Out-File out\application-events.txt -Width 400
           } catch { "event log read failed: $_" | Out-File out\application-events.txt }
-          $wer = "C:\ProgramData\Microsoft\Windows\WER\ReportArchive"
-          if (Test-Path $wer) { Copy-Item $wer out\wer -Recurse -ErrorAction SilentlyContinue }
-          Get-ChildItem out -Recurse | Select-Object FullName, Length | Format-Table
-
-      - name: Echo the evidence into the log
-        if: always()
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          # Keep this SHORT: the job log is read through a viewport, so only the
-          # lines that decide the question are printed.
-          Write-Host "===== run.txt ====="
-          if (Test-Path out\run.txt) { Get-Content out\run.txt -Raw }
-          Write-Host "===== files ====="
-          if (Test-Path out) { Get-ChildItem out -Recurse -File | ForEach-Object { Write-Host "$($_.FullName) $($_.Length)" } }
-          $appLog = Get-ChildItem out\app-logs -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($appLog) {
-            Write-Host "===== app log: first 25 lines ====="
-            Get-Content $appLog.FullName -TotalCount 25
-            Write-Host "===== app log: exception / error lines ====="
-            Select-String -Path $appLog.FullName -Pattern "unhandled exception|ERR:|error|failed" -SimpleMatch:$false |
-              Select-Object -Last 25 | ForEach-Object { Write-Host $_.Line }
-            Write-Host "===== app log: last 45 lines ====="
-            Get-Content $appLog.FullName -Tail 45
-          } else { Write-Host "no app log collected" }
-          $svcLog = Get-ChildItem out\service-logs -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($svcLog) {
-            Write-Host "===== service log: last 30 lines ====="
-            Get-Content $svcLog.FullName -Tail 30
-          } else { Write-Host "no service log collected" }
-          $events = Select-String -Path out\application-events.txt -Pattern "URnetwork|Application Error|\.NET Runtime|Windows Error Reporting" -ErrorAction SilentlyContinue
-          if ($events) {
-            Write-Host "===== event log: app-related ====="
-            $events | Select-Object -First 60 | ForEach-Object { Write-Host $_.Line }
-          }
-
-      - name: Summarize the evidence on the run page
-        if: always()
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          $md = New-Object System.Collections.Generic.List[string]
-          $md.Add("## capture-crash evidence")
-          if (Test-Path out\run.txt) { $md.Add("**run.txt**"); $md.Add("``````"); Get-Content out\run.txt | ForEach-Object { $md.Add($_) }; $md.Add("``````") }
-          $appLog = Get-ChildItem out\app-logs -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($appLog) {
-            $md.Add("**app log: exception lines**")
-            $md.Add("``````")
-            Select-String -Path $appLog.FullName -Pattern "unhandled exception|ERR:" | Select-Object -Last 15 | ForEach-Object { $md.Add($_.Line) }
-            $md.Add("``````")
-            $md.Add("**app log: last 30 lines**")
-            $md.Add("``````")
-            Get-Content $appLog.FullName -Tail 30 | ForEach-Object { $md.Add($_) }
-            $md.Add("``````")
-          }
-          $md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          Get-ChildItem out -Recurse -File | Select-Object FullName, Length | Format-Table
 
       - name: Upload the evidence
         if: always()
