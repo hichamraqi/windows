@@ -1137,6 +1137,7 @@ void ConnectPage::ApplyConnectStatus() {
       std::string(urnw::health::ToDisplayState(render)), statusNotice));
   // the banner's message, kept current while it is open (ApplyBalanceWarningMessage);
   // a refused start waiting on the balance keeps it open on its own
+  urnw::LogInfo("acs: a ticker");
   if (urnw::balance::BannerOpen(outOfBalance || w_.dataLimit(), w_.balanceRecovery())) {
     if (balanceRefreshTicker_.Running()) {
       ApplyBalanceWarningMessage();
@@ -1270,8 +1271,10 @@ void ConnectPage::ApplyConnectStatus() {
     text = Loc("processing_subscription_balance");
     dot = toneDot;
   }
+  urnw::LogInfo("acs: b pqactions");
   w_.PostQuantumNoticeActions().Visibility(postQuantumNotice ? Visibility::Visible
                                                              : Visibility::Collapsed);
+  urnw::LogInfo("acs: c statustext");
   w_.StatusText().Text(text);
 
   // ---- soft-kill-switch honesty (#27; RECOVERY.md's "says Connected but
@@ -1298,6 +1301,7 @@ void ConnectPage::ApplyConnectStatus() {
   // off (held_for_reconnect, owner rule 2026-12-16): the headline says
   // connecting and the same line says the traffic is blocked, not exposed, from
   // the first moment, with Disconnect on the button.
+  urnw::LogInfo("acs: d heldline");
   const bool heldForReconnect = w_.statusHeldForReconnect();
   {
     std::wstring held;
@@ -1397,15 +1401,18 @@ void ConnectPage::ApplyConnectStatus() {
   // itself (D8), so the button below stays what the user presses, as on apple
   // and android where the line sits beside Reconnect. In the failure colour
   // (MainWindow.xaml).
+  urnw::LogInfo("acs: e keepsstopping");
   urnw::kit::SetTextOrCollapse(
       w_.ServiceKeepsStoppingText(),
       w_.serviceKeepsStopping() ? Loc("vpn_tunnel_keeps_stopping") : winrt::hstring{});
+  urnw::LogInfo("acs: f dot");
   w_.StatusDot().Fill(urnw::colors::MakeBrush(dot));
   // The window's status strip shows this same state on every OTHER destination.
   // It reads the derivation rather than repeating it, for the reason the hero
   // and the balance InfoBar already share one: two switches over
   // connectionStatus in two files is two places for them to disagree, and the
   // strip is visible while the connect screen is not.
+  urnw::LogInfo("acs: g strip");
   w_.ApplyStatusStripConnection(text, dot);
   // In the failed state the button's action is Retry — the gesture predicate
   // reads Disconnect (the SDK still holds a destination, the machine is
@@ -1430,6 +1437,7 @@ void ConnectPage::ApplyConnectStatus() {
   const bool failedAction = control.Action == "RETRY";
   const bool disconnectAction = control.Action == "DISCONNECT";
   const bool upgradeAction = control.Action == "UPGRADE";
+  urnw::LogInfo("acs: i buttoncontent");
   w_.ConnectButton().Content(failedAction       ? LocBox("retry")
                              : disconnectAction ? LocBox("disconnect")
                              : upgradeAction    ? LocBox("get_pro")
@@ -1448,6 +1456,7 @@ void ConnectPage::ApplyConnectStatus() {
   // its pointer-over, pressed and disabled states with it, and setting a brush
   // alone would leave a button that washes to the other state's hover colour
   // under the pointer.
+  urnw::LogInfo("acs: j buttonstyle");
   ApplyConnectButtonStyle(disconnectAction ? L"UrPaneActionSecondaryStyle"
                                            : L"UrPaneActionPrimaryStyle");
 
@@ -1464,12 +1473,14 @@ void ConnectPage::ApplyConnectStatus() {
   }
   // --preview-ui drives the walk itself; letting the real status overwrite it
   // would pin the preview to Disconnected forever (there is no session).
+  urnw::LogInfo("acs: k canvas");
   if (canvas_ && !PreviewHeroActive()) canvas_->SetState(heroState);
 
   // A Button whose Content is a Panel gets NO automatic name (this project
   // already paid for that lesson on PeersLine), and the hero's content is a
   // decorative canvas marked Raw. Name it after the state it is showing, which
   // is the one thing it is for.
+  urnw::LogInfo("acs: l heroautoname");
   winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(w_.ConnectHero(),
                                                                        text);
 
@@ -1481,9 +1492,11 @@ void ConnectPage::ApplyConnectStatus() {
   // connects, Retry included, is refused while a purchase is being confirmed.
   // The hero runs the same press (OnConnectToggle), so it follows the same
   // rule.
+  urnw::LogInfo("acs: m enabled");
   w_.ConnectButton().IsEnabled(control.Enabled);
   w_.ConnectHero().IsEnabled(control.Enabled);
 
+  urnw::LogInfo("acs: n killswitch");
   // the kill switch notice reads the state this render shows
   ApplyKillSwitchNotice();
 }
@@ -2125,13 +2138,16 @@ void ConnectPage::PlaceKillSwitchNotice() {
   // in its slot while it is not
   const bool underPill = slowPill_->Root().Visibility() == Visibility::Visible;
   Controls::Panel host = underPill ? Controls::Panel{pane} : SlowPillHost(panes);
+  urnw::LogInfo("acs: p1 parentcheck");
   if (auto parent = killSwitchNotice_.Parent().try_as<Controls::Panel>(); parent != host) {
     if (parent) {
       uint32_t index = 0;
       if (parent.Children().IndexOf(killSwitchNotice_, index)) parent.Children().RemoveAt(index);
     }
+  urnw::LogInfo("acs: p2 append");
     host.Children().Append(killSwitchNotice_);
   }
+  urnw::LogInfo("acs: p3 underpill");
   if (underPill) {
     // the pane's body rows, over its content, 8 under the pill
     Controls::Grid::SetRow(killSwitchNotice_, 1);

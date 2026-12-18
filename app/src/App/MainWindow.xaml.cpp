@@ -3224,6 +3224,7 @@ void MainWindow::UpdateBalanceWarning() {
   // The hero canvas renders the same two account states (error / processing)
   // off the same fields, so it is re-rendered from the ONE place they change.
   // Guarded: the balance relay can land before the pages are constructed.
+  urnw::LogInfo("balancewarning: uw-i connectstatus");
   if (connect_) connect_->ApplyConnectStatus();
 }
 
