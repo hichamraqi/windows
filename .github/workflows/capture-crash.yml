@@ -20,7 +20,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $id = gh run list --repo $env:GITHUB_REPOSITORY --workflow build-windows.yml --limit 1 --json databaseId,conclusion --jq '.[0].databaseId'
+          $id = gh run list --repo $env:GITHUB_REPOSITORY --workflow build-windows.yml --limit 20 --json databaseId,conclusion,status --jq '[.[] | select(.conclusion == "success")][0].databaseId'
           if (-not $id) { throw "no build-windows run found" }
           "run_id=$id" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "build run: $id"
