@@ -66,13 +66,27 @@ jobs:
           Compress-Archive -Path build/windows -DestinationPath build/URnetworkSdkWindows.zip -Force
           Get-ChildItem build/windows/amd64 | Select-Object Name, Length | Format-Table
 
+      - name: Fetch the vendored dependencies (x64 only)
+        shell: pwsh
+        working-directory: urn/windows
+        run: |
+          $ErrorActionPreference = "Stop"
+          # fetch-deps defaults to x64+ARM64 and the SDK zip holds amd64 only, so
+          # it runs here with -Platforms x64 inside a dev shell (it needs lib.exe),
+          # and build-local then skips its own fetch.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
+          $sdkZip = (Resolve-Path ../sdk/cgo/build/URnetworkSdkWindows.zip).Path
+          ./app/tools/fetch-deps.ps1 -SdkZip $sdkZip -Platforms x64
+
       - name: Build the app, the service and the update helper (x64 Release)
         shell: pwsh
         working-directory: urn/windows
         run: |
           $ErrorActionPreference = "Stop"
-          $sdkZip = (Resolve-Path ../sdk/cgo/build/URnetworkSdkWindows.zip).Path
-          ./app/tools/build-local.ps1 -Platform x64 -Configuration Release -SdkZip $sdkZip
+          ./app/tools/build-local.ps1 -Platform x64 -Configuration Release -SkipDeps
 
       - name: Package the portable zip
         shell: pwsh
