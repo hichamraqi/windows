@@ -1,0 +1,176 @@
+name: build-msi
+
+# Builds the URnetwork Windows MSI (x64, Release) with WiX v5 through
+# app/build.ps1, then installs it on the runner and reports what it installed:
+# the product directory, the service and its start type, and the wintun DLL.
+#
+# The SDK DLL is built from source (sdk/cgo) because it is not published as an
+# artifact: the cgo module needs its sibling modules beside it in the same
+# layout the release build home uses.
+#
+# Free on a public fork: GitHub Actions minutes are not billed for public
+# repositories.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      SDK_GO_MODULE: github.com/urnetwork/sdk
+
+    steps:
+      - name: Check out this fork
+        uses: actions/checkout@v4
+        with:
+          path: urn/windows
+          fetch-depth: 1
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+
+      - name: Install mingw-w64 (the CGO toolchain for the SDK DLL)
+        run: choco install mingw -y --no-progress
+
+      - name: Check out the SDK's sibling modules
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($r in @("sdk","connect","glog","quic-go","goidenticons","gvisor","proxy","userwireguard")) {
+            Write-Host "== cloning urnetwork/$r"
+            git clone --depth 1 "https://github.com/urnetwork/$r.git" "urn/$r"
+            if ($LASTEXITCODE -ne 0) { throw "clone failed: urnetwork/$r" }
+          }
+
+      - name: Build URnetworkSdk.dll (x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PATH = "C:\ProgramData\chocolatey\bin;$env:PATH"
+          Set-Location urn/sdk/cgo
+          $env:GOEXPERIMENT = "greenteagc"
+          $env:CGO_ENABLED  = "1"
+          $env:GOOS         = "windows"
+          $env:GOARCH       = "amd64"
+          $env:CC           = "x86_64-w64-mingw32-gcc"
+          New-Item -ItemType Directory -Force build/windows/amd64 | Out-Null
+          go build -trimpath -buildmode=c-shared `
+            -ldflags "-s -w -X $env:SDK_GO_MODULE.Version=0.0.0-dev -buildid=" `
+            -o build/windows/amd64/URnetworkSdk.dll .
+          if ($LASTEXITCODE -ne 0) { throw "go build (c-shared) failed" }
+          Copy-Item include/urnetwork_sdk.h, include/urnetwork_sdk.hpp, include/urnetwork_sdk.def build/windows/amd64/ -Force
+          Compress-Archive -Path build/windows -DestinationPath build/URnetworkSdkWindows.zip -Force
+          Get-ChildItem build/windows/amd64 | Select-Object Name, Length | Format-Table
+
+      - name: Build the MSI (app, service, update helper, wintun, WindowsAppRuntime)
+        shell: pwsh
+        working-directory: urn/windows
+        run: |
+          $ErrorActionPreference = "Stop"
+          # app/build.ps1 is the org release box's build: it assumes the v143
+          # toolset and Windows SDK 10.0.22621.0 that Directory.Build.props pins,
+          # and this runner has neither (VS 18 ships v145 and a newer SDK), so the
+          # same steps run here with the toolset and SDK this box actually has -
+          # the resolution tools/build-local.ps1 already does.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
+          $toolsets = Get-ChildItem "$vs\VC\Tools\MSVC" -Directory | Sort-Object { [version]$_.Name }
+          if (-not $toolsets) { throw "no MSVC toolset found under $vs" }
+          $vcver = [version]$toolsets[-1].Name
+          $toolset = switch ($vcver.Minor) {
+            { $_ -ge 50 } { "v145"; break }
+            { $_ -ge 40 } { "v143"; break }
+            default       { "v143" }
+          }
+          $kitRoots = @("${env:ProgramFiles(x86)}\Windows Kits\10\Include", "$env:ProgramFiles\Windows Kits\10\Include") |
+            Where-Object { Test-Path $_ }
+          $winsdk = $kitRoots | ForEach-Object { Get-ChildItem $_ -Directory } |
+            Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'um\windows.h')) } |
+            Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          if (-not $winsdk) { throw "no Windows 10 SDK found" }
+          Write-Host "toolset $toolset (MSVC $vcver), windows sdk $($winsdk.Name)"
+
+          # The version UrVersion.ps1 accepts: <YYYY.M.D>-<code>, the code minted
+          # as the seconds since 2023-05-23T00:00:00Z times ten. A stamped package
+          # is the one Windows Installer lets replace an installed official build;
+          # an unstamped 0.0.1 is refused over one.
+          $now  = [DateTimeOffset]::UtcNow
+          $code = [long][math]::Floor(($now - [DateTimeOffset]::new(2023,5,23,0,0,0,[TimeSpan]::Zero)).TotalSeconds) * 10
+          $ver  = "$($now.Year).$($now.Month).$($now.Day)-$code"
+          $v = & ./app/tools/UrVersion.ps1 -Version $ver
+          Write-Host "== version $ver -> MSI $($v.UrMsiVersion), file version $($v.UrFileVersion)"
+
+          $sdkZip = (Resolve-Path ../sdk/cgo/build/URnetworkSdkWindows.zip).Path
+          ./app/tools/fetch-deps.ps1 -SdkZip $sdkZip -Platforms x64
+          if ($LASTEXITCODE -ne 0) { throw "fetch-deps failed" }
+
+          msbuild app/URnetwork.sln /restore `
+            /p:Configuration=Release /p:Platform=x64 `
+            /p:PlatformToolset=$toolset /p:WindowsTargetPlatformVersion=$($winsdk.Name) `
+            @($v.MsbuildArgs) /m /nologo /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw "solution build failed" }
+
+          $bin = (Resolve-Path app/build/x64/Release).Path
+          dotnet build app/installer/Installer.wixproj -c Release -p:Platform=x64 `
+            -p:BinDir=$bin -p:Version=$ver @($v.WixArgs)
+          if ($LASTEXITCODE -ne 0) { throw "MSI build failed" }
+          Get-ChildItem "$bin/*.msi", "app/installer/bin/x64/Release/*.msi" -ErrorAction SilentlyContinue |
+            Select-Object Name, Length | Format-Table
+
+      - name: Install it on this runner and report what it installed
+        shell: pwsh
+        working-directory: urn/windows
+        run: |
+          $ErrorActionPreference = "Stop"
+          $msi = Get-ChildItem "app/build/x64/Release/*.msi", "app/installer/bin/x64/Release/*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $msi) { throw "no MSI produced" }
+          $log = Join-Path $PWD "msi-install.log"
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v `"$log`"" -Wait -PassThru
+          Write-Host "== msiexec exit $($p.ExitCode)"
+          $report = @()
+          $report += "msiexec exit: $($p.ExitCode)"
+          $report += "product dir exists: $(Test-Path "$env:ProgramFiles\URnetwork")"
+          $report += "app exe: $(Test-Path "$env:ProgramFiles\URnetwork\URnetwork.exe")"
+          $report += "service exe: $(Test-Path "$env:ProgramFiles\URnetwork\urnetworkd.exe")"
+          $report += "wintun.dll: $(Test-Path "$env:ProgramFiles\URnetwork\wintun.dll")"
+          $svc = Get-Service urnetworkd -ErrorAction SilentlyContinue
+          if ($svc) {
+            $wmi = Get-CimInstance Win32_Service -Filter "Name='urnetworkd'"
+            $report += "service urnetworkd: Status=$($svc.Status) StartType=$($wmi.StartMode) Path=$($wmi.PathName)"
+          } else {
+            $report += "service urnetworkd: NOT INSTALLED"
+          }
+          $report += "--- installed tree (top level) ---"
+          if (Test-Path "$env:ProgramFiles\URnetwork") {
+            $report += (Get-ChildItem "$env:ProgramFiles\URnetwork" | Select-Object -ExpandProperty Name) -join ", "
+          }
+          $report | ForEach-Object { Write-Host $_ }
+          $report | Set-Content -Path "msi-verify.txt" -Encoding utf8
+
+      - name: Upload the MSI
+        uses: actions/upload-artifact@v4
+        with:
+          name: URnetwork-windows-x64-msi
+          path: |
+            urn/windows/app/build/x64/Release/*.msi
+            urn/windows/app/installer/bin/x64/Release/*.msi
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the install report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msi-install-report
+          path: |
+            urn/windows/msi-verify.txt
+            urn/windows/msi-install.log
+          if-no-files-found: ignore
+          retention-days: 14
