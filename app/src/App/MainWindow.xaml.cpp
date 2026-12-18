@@ -2523,7 +2523,6 @@ void MainWindow::OnReferralCelebration(urnw::ReferralCelebration const& celebrat
         std::make_unique<urnw::kit::Snackbar>(ReferralSnackbar(), DispatcherQueue());
   }
   // a celebration comes from a loaded snapshot: its terms are the sdk's
-  urnw::LogInfo("applybalance: bal-d referral");
   const std::optional<urnet::ReferralSnapshot> referral = Balance().Referral();
   referralSnackbar_->Show(
       hstring{urnw::PluralFormat("referral_toast_joined", celebration.joined, celebration.joined,
@@ -3065,7 +3064,9 @@ void MainWindow::ApplyBalance() {
 
   urnw::LogInfo("applybalance: bal-f warning");
   UpdateBalanceWarning();
+  urnw::LogInfo("applybalance: bal-g after-warning");
   // the open upgrade sheet watches for the plan flip / poll timeout
+  urnw::LogInfo("applybalance: bal-h upgradesheet");
   if (upgradeSheet_) upgradeSheet_->OnBalance(balance_, balancePoll_);
 }
 
@@ -3190,22 +3191,30 @@ void MainWindow::UpdateBalanceWarning() {
   // account when no confirmation poll is bridging a just-made purchase. A
   // refused start waiting on the balance keeps it open with its Cancel, and a
   // paying account refused at a data limit gets it in words for the limit.
+  urnw::LogInfo("balancewarning: uw-a isopen");
   BalanceWarning().IsOpen(urnw::balance::BannerOpen(outOfBalance() || dataLimit_, balanceRecovery_));
+  urnw::LogInfo("balancewarning: uw-b offered");
   const auto offered = urnw::balance::BannerOffersUpgrade(dataLimit_) ? Visibility::Visible
                                                                       : Visibility::Collapsed;
+  urnw::LogInfo("balancewarning: uw-c upgradevis");
   if (balanceUpgrade_) balanceUpgrade_.Visibility(offered);
   if (balanceWhy_) balanceWhy_.Visibility(offered);
   // a Pro plan at its data limit is offered data instead (D3)
+  urnw::LogInfo("balancewarning: uw-d data");
   const auto data = urnw::planalerts::BannerOffersData(dataLimit_) ? Visibility::Visible : Visibility::Collapsed;
+  urnw::LogInfo("balancewarning: uw-e buyvis");
   if (balanceBuyData_) balanceBuyData_.Visibility(data);
   if (balanceRedeem_) balanceRedeem_.Visibility(data);
   // Buy data's note goes with the data limit, but not before its page opened:
   // the disconnect itself may end the limit's banner
+  urnw::LogInfo("balancewarning: uw-f buynotice");
   if (data == Visibility::Collapsed && !(buyDataTimer_ && buyDataTimer_.IsRunning())) {
     BuyDataNotice().IsOpen(false);
   }
   // upsell.out_of_data.shown, once while the banner is open
+  urnw::LogInfo("balancewarning: uw-g upsell");
   ObserveOutOfDataUpsell();
+  urnw::LogInfo("balancewarning: uw-h cancel");
   if (balanceRecoveryCancel_) {
     const bool cancel = urnw::balance::RecoveryLinesFor(outOfBalance(), false, outOfBalanceKind(),
                                                         balanceRecovery_)
