@@ -353,6 +353,7 @@ MainWindow::MainWindow() {
     // A Pro plan at its data limit is offered data (D3): Buy data on ur.io (this
     // app is sold outside any store, D1) and Redeem a data code. Shown in place
     // of Get Pro and Why? (UpdateBalanceWarning).
+    urnw::LogInfo("mw-ctor: b1a buydata");
     balanceBuyData_ = Button();
     solidBannerAction(balanceBuyData_);
     balanceBuyData_.Content(LocBox("out_of_data_buy_data"));
@@ -369,11 +370,13 @@ MainWindow::MainWindow() {
     });
     // the note Buy data shows while it disconnects first: closed, it takes no
     // room in the connect column
+    urnw::LogInfo("mw-ctor: b1b buydata-notice");
     BuyDataNotice().Closed(
         [](Microsoft::UI::Xaml::Controls::InfoBar const& sender,
            Microsoft::UI::Xaml::Controls::InfoBarClosedEventArgs const&) {
           sender.Visibility(Visibility::Collapsed);
         });
+    urnw::LogInfo("mw-ctor: b1c redeem");
     balanceRedeem_ = HyperlinkButton();
     balanceRedeem_.Content(LocBox("redeem_balance_code"));
     balanceRedeem_.Visibility(Visibility::Collapsed);
@@ -390,6 +393,7 @@ MainWindow::MainWindow() {
 
     // the banner leads with when the free data refreshes (ConnectPage); Why?
     // explains the balance in the "About your data" sheet
+    urnw::LogInfo("mw-ctor: b1d why");
     HyperlinkButton why;
     why.Content(LocBox("data_info_why"));
     Automation::AutomationProperties::SetAutomationId(why,
@@ -401,6 +405,7 @@ MainWindow::MainWindow() {
     // a refused start waits on the balance and is run by itself once data is
     // back (BalanceGate.h, BalanceRecovery); Cancel ends the wait, since a
     // connect that never started has no Disconnect
+    urnw::LogInfo("mw-ctor: b1e cancel");
     balanceRecoveryCancel_ = HyperlinkButton();
     balanceRecoveryCancel_.Content(LocBox("cancel"));
     balanceRecoveryCancel_.Visibility(Visibility::Collapsed);
@@ -410,6 +415,7 @@ MainWindow::MainWindow() {
     // the banner tells the user to disconnect before paying (BalanceGate.h), so it
     // carries the press itself: the connect button's Disconnect, with none of that
     // button's Retry. It ends the session and nothing else: the provide mode stands
+    urnw::LogInfo("mw-ctor: b1f disconnect");
     balanceDisconnect_ = Button();
     solidBannerAction(balanceDisconnect_);
     balanceDisconnect_.Content(LocBox("disconnect"));
@@ -417,6 +423,7 @@ MainWindow::MainWindow() {
     Automation::AutomationProperties::SetAutomationId(balanceDisconnect_,
                                                       L"acceptance.insufficient-balance.disconnect");
     balanceDisconnect_.Click([](auto const&, auto const&) { Sdk().Disconnect(); });
+    urnw::LogInfo("mw-ctor: b1g links");
     StackPanel links;
     links.Orientation(winrt::Microsoft::UI::Xaml::Controls::Orientation::Horizontal);
     links.Spacing(8);
@@ -425,6 +432,7 @@ MainWindow::MainWindow() {
     links.Children().Append(why);
     links.Children().Append(balanceRecoveryCancel_);
     links.Children().Append(balanceDisconnect_);
+    urnw::LogInfo("mw-ctor: b1h setcontent");
     BalanceWarning().Content(links);
   }
   urnw::LogInfo("mw-ctor: banner block 1 done");
