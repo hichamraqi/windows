@@ -135,6 +135,27 @@ jobs:
             $events | Select-Object -First 60 | ForEach-Object { Write-Host $_.Line }
           }
 
+      - name: Summarize the evidence on the run page
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $md = New-Object System.Collections.Generic.List[string]
+          $md.Add("## capture-crash evidence")
+          if (Test-Path out\run.txt) { $md.Add("**run.txt**"); $md.Add("``````"); Get-Content out\run.txt | ForEach-Object { $md.Add($_) }; $md.Add("``````") }
+          $appLog = Get-ChildItem out\app-logs -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($appLog) {
+            $md.Add("**app log: exception lines**")
+            $md.Add("``````")
+            Select-String -Path $appLog.FullName -Pattern "unhandled exception|ERR:" | Select-Object -Last 15 | ForEach-Object { $md.Add($_.Line) }
+            $md.Add("``````")
+            $md.Add("**app log: last 30 lines**")
+            $md.Add("``````")
+            Get-Content $appLog.FullName -Tail 30 | ForEach-Object { $md.Add($_) }
+            $md.Add("``````")
+          }
+          $md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
       - name: Upload the evidence
         if: always()
         uses: actions/upload-artifact@v4
