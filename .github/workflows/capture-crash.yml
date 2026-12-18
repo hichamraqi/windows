@@ -1,0 +1,113 @@
+name: capture-crash
+
+# Runs the portable build produced by build-windows on a Windows runner and
+# collects what the app does at startup: the --diagnose output, the app's own
+# log, Windows Error Reporting / LocalDumps crash dumps, the Application event
+# log entries, and a screen capture.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Find the newest build-windows run
+        id: build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $id = gh run list --repo $env:GITHUB_REPOSITORY --workflow build-windows.yml --limit 1 --json databaseId,conclusion --jq '.[0].databaseId'
+          if (-not $id) { throw "no build-windows run found" }
+          "run_id=$id" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "build run: $id"
+
+      - name: Download the portable zip
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh run download ${{ steps.build.outputs.run_id }} --repo $env:GITHUB_REPOSITORY --name URnetwork-windows-x64-portable --dir dist
+          Get-ChildItem dist -Recurse | Select-Object FullName, Length | Format-Table
+
+      - name: Unpack and arm crash dumps
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist -Filter *.zip -Recurse | Select-Object -First 1
+          if (-not $zip) { throw "no zip in the artifact" }
+          Expand-Archive -Path $zip.FullName -DestinationPath app -Force
+          New-Item -ItemType Directory -Force C:\dumps | Out-Null
+          foreach ($exe in @("URnetwork.exe","urnetworkd.exe")) {
+            $k = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\$exe"
+            New-Item -Path $k -Force | Out-Null
+            New-ItemProperty -Path $k -Name DumpFolder -PropertyType ExpandString -Value "C:\dumps" -Force | Out-Null
+            New-ItemProperty -Path $k -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
+          }
+          Get-ChildItem app | Select-Object Name | Format-Table
+
+      - name: --diagnose
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $exe = Join-Path (Resolve-Path app) "URnetwork.exe"
+          & $exe --diagnose 2>&1 | Tee-Object -FilePath diagnose.txt
+          "exit: $LASTEXITCODE" | Out-File -Append diagnose.txt
+
+      - name: Start the app and watch it
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $exe = Join-Path (Resolve-Path app) "URnetwork.exe"
+          $p = Start-Process -FilePath $exe -PassThru
+          for ($i = 0; $i -lt 12; $i++) {
+            Start-Sleep -Seconds 5
+            if ($p.HasExited) { break }
+          }
+          if ($p.HasExited) {
+            "process exited after about $($i*5)s with code $($p.ExitCode)" | Tee-Object -FilePath run.txt
+          } else {
+            "process still running after 60s (pid $($p.Id))" | Tee-Object -FilePath run.txt
+            try {
+              Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+              $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+              $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+              $bmp.Save("$PWD\screen.png")
+              "screen captured" | Out-File -Append run.txt
+            } catch { "screen capture failed: $_" | Out-File -Append run.txt }
+          }
+
+      - name: Collect the evidence
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item diagnose.txt, run.txt out -ErrorAction SilentlyContinue
+          Copy-Item screen.png out -ErrorAction SilentlyContinue
+          if (Test-Path C:\dumps) { Copy-Item C:\dumps\* out -ErrorAction SilentlyContinue }
+          $logs = Join-Path $env:LOCALAPPDATA "URnetwork\app\logs"
+          if (Test-Path $logs) { Copy-Item $logs out\app-logs -Recurse -ErrorAction SilentlyContinue }
+          $svcLogs = "C:\ProgramData\URnetwork\service\logs"
+          if (Test-Path $svcLogs) { Copy-Item $svcLogs out\service-logs -Recurse -ErrorAction SilentlyContinue }
+          try {
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-30)} -ErrorAction Stop |
+              Select-Object TimeCreated, ProviderName, Id, LevelDisplayName, Message |
+              Format-List | Out-File out\application-events.txt -Width 400
+          } catch { "event log read failed: $_" | Out-File out\application-events.txt }
+          $wer = "C:\ProgramData\Microsoft\Windows\WER\ReportArchive"
+          if (Test-Path $wer) { Copy-Item $wer out\wer -Recurse -ErrorAction SilentlyContinue }
+          Get-ChildItem out -Recurse | Select-Object FullName, Length | Format-Table
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-evidence
+          path: out/**
+          if-no-files-found: warn
+          retention-days: 14
