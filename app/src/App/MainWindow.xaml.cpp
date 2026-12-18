@@ -285,8 +285,8 @@ MainWindow::MainWindow() {
 
   // plan + usage card (Account; Home's copy of it is gone - spec §5)
   accountUsageBar_ = std::make_unique<urnw::UsageBar>(AccountUsageBarHost(),
-  urnw::LogInfo("mw-ctor: after usagebar");
                                                       AccountUsageLegend());
+  urnw::LogInfo("mw-ctor: after usagebar");
   // The crypto rows of the plan pane (crypto-pay §6.2): "Does not renew"
   // under a crypto year, the term notice with Renew, and "Payment in
   // progress" for a saved invoice. First in the plan's extra host, so they
@@ -310,8 +310,8 @@ MainWindow::MainWindow() {
   // resolves ButtonBackground* against the element's Resources first, which
   // is the same mechanism ConnectHero uses in MainWindow.xaml; the shared
   // primary/secondary styles are untouched.
+  urnw::LogInfo("mw-ctor: before the banners");
   const auto solidBannerAction = [](Button const& b) {
-  urnw::LogInfo("mw-ctor: after before-banners");
     auto res = b.Resources();
     // the tokens' live brushes, so the banner's actions follow the theme
     const auto put = [&res](winrt::hstring const& key,
