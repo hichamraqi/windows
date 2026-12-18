@@ -2145,11 +2145,10 @@ void ConnectPage::PlaceKillSwitchNotice() {
   // of another element", which took the whole window down at startup.
   auto current = killSwitchNotice_.Parent();
   const bool sameHost = current && host && current.try_as<Controls::Panel>() == host;
-  urnw::LogInfo(std::string("acs: place parent=") +
-                (current ? winrt::to_string(winrt::get_class_name(current)) : std::string("null")) +
-                " host=" + (host ? winrt::to_string(winrt::get_class_name(host)) : std::string("null")) +
-                " same=" + (sameHost ? "1" : "0") + " underPill=" + (underPill ? "1" : "0") +
-                " panes=" + std::to_string(panes));
+  urnw::LogInfo("acs: place parent={} host={} same={} underPill={} panes={}",
+                current ? winrt::to_string(winrt::get_class_name(current)) : std::string("null"),
+                host ? winrt::to_string(winrt::get_class_name(host)) : std::string("null"),
+                sameHost ? 1 : 0, underPill ? 1 : 0, panes);
   if (!sameHost) {
     if (current) {
       if (auto panel = current.try_as<Controls::Panel>()) {
