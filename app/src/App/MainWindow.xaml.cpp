@@ -2523,6 +2523,7 @@ void MainWindow::OnReferralCelebration(urnw::ReferralCelebration const& celebrat
         std::make_unique<urnw::kit::Snackbar>(ReferralSnackbar(), DispatcherQueue());
   }
   // a celebration comes from a loaded snapshot: its terms are the sdk's
+  urnw::LogInfo("applybalance: bal-d referral");
   const std::optional<urnet::ReferralSnapshot> referral = Balance().Referral();
   referralSnackbar_->Show(
       hstring{urnw::PluralFormat("referral_toast_joined", celebration.joined, celebration.joined,
@@ -3003,6 +3004,7 @@ void MainWindow::ApplyBalance() {
   UpgradeButton().Visibility(upgradeVisibility);
 
   // the Stripe customer portal only manages a Stripe subscription
+  urnw::LogInfo("applybalance: bal-a settings-store");
   if (settings_) settings_->ApplySubscriptionStore(balance_.subscriptionStoreFamily);
   // the payment failed notice and the free trial's line: the sdk's
   // subscription state, whatever the plan and its store say
@@ -3013,6 +3015,7 @@ void MainWindow::ApplyBalance() {
   AccountPlanRing().Visibility(balancePoll_.confirming ? Visibility::Visible
                                                        : Visibility::Collapsed);
 
+  urnw::LogInfo("applybalance: bal-b usagebar");
   if (accountUsageBar_) {
     accountUsageBar_->Update(balance_.usedByteCount, balance_.pendingByteCount,
                              balance_.availableByteCount);
@@ -3024,6 +3027,7 @@ void MainWindow::ApplyBalance() {
   // figure the server never gave: their state is Loading while the read is on
   // its way and Failed once it failed or ran past its deadline, never Loading
   // for good (monitor alert 213).
+  urnw::LogInfo("applybalance: bal-c figures");
   ApplyBalanceFigure(AccountDailyValue(), figureView, balance_.startBalanceByteCount);
   ApplyBalanceFigure(AccountUsedValue(), figureView, balance_.usedByteCount);
   ApplyBalanceFigure(AccountPendingValue(), figureView, balance_.pendingByteCount);
@@ -3056,8 +3060,10 @@ void MainWindow::ApplyBalance() {
                : hstring{});
 
   // "Does not renew" under a crypto year, and the term notice once it ended
+  urnw::LogInfo("applybalance: bal-e crypto");
   if (cryptoAccount_) cryptoAccount_->ApplyBalance(balance_);
 
+  urnw::LogInfo("applybalance: bal-f warning");
   UpdateBalanceWarning();
   // the open upgrade sheet watches for the plan flip / poll timeout
   if (upgradeSheet_) upgradeSheet_->OnBalance(balance_, balancePoll_);
