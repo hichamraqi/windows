@@ -154,6 +154,25 @@ jobs:
           $out | ForEach-Object { Write-Host $_ }
           $out | Set-Content -Path "$PWD\launch-report.txt" -Encoding utf8
 
+      - name: Check the DNS fallback's netsh command form on a real adapter
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $a = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
+          if (-not $a) { throw "no live adapter to test the fallback against" }
+          Write-Host "adapter: $($a.Name)"
+          $out = @()
+          $out += "adapter: $($a.Name)"
+          $out += "before: $(((Get-DnsClientServerAddress -InterfaceAlias $a.Name -AddressFamily IPv4).ServerAddresses) -join ',')"
+          netsh interface ipv4 set dnsservers name="$($a.Name)" source=static address=1.1.1.1 register=primary validate=no
+          $out += "netsh set exit: $LASTEXITCODE"
+          $out += "after set: $(((Get-DnsClientServerAddress -InterfaceAlias $a.Name -AddressFamily IPv4).ServerAddresses) -join ',')"
+          netsh interface ipv4 set dnsservers name="$($a.Name)" source=dhcp validate=no
+          $out += "netsh clear exit: $LASTEXITCODE"
+          $out += "after clear: $(((Get-DnsClientServerAddress -InterfaceAlias $a.Name -AddressFamily IPv4).ServerAddresses) -join ',')"
+          $out | ForEach-Object { Write-Host $_ }
+          $out | Set-Content -Path "$PWD\dns-fallback-report.txt" -Encoding utf8
+
       - name: How to remove it again
         shell: pwsh
         run: |
@@ -181,6 +200,7 @@ jobs:
             install-report.txt
             launch-report.txt
             uninstall-report.txt
+            dns-fallback-report.txt
             install-official.log
             install-fork.log
           if-no-files-found: ignore
