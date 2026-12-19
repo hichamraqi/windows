@@ -3,7 +3,8 @@
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <windows.h>  // CreateProcessW and the registry, for the netsh DNS fallback
+#include <windows.h>    // CreateProcessW and the registry, for the netsh DNS fallback
+#include <combaseapi.h>  // StringFromGUID2 (the interface key the fallback writes)
 #include <iphlpapi.h>
 #include <netioapi.h>
 
